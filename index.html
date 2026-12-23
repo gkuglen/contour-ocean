@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contour line ocean</title>
+<meta name="description" content="An animated line drawing of ocean waves with a control panel. Set which edge the waves come from, the depth and height of the horizon, and a foreground point of land that waves ripple around and are absorbed by, then export a looping video, PNG, SVG or code for an animated web page background. White contour lines on cobalt blue by default. Also: generative art tool, wave line art, plotter drawing, seascape generator.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{--paper:#1b3fc4;--ink:#fff;--land:#ffb9ad;--line:color-mix(in srgb,var(--ink) 28%,transparent);--wash:color-mix(in srgb,var(--ink) 10%,transparent)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.4 "Schibsted Grotesk",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 336px}
+#stage{position:relative;height:100%;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#panel{height:100%;overflow-y:auto;border-left:1px solid var(--line);padding:20px;display:grid;gap:22px;align-content:start}
+h1{font-size:22px;line-height:1.1;margin:0;font-weight:700}
+fieldset{border:0;margin:0;padding:0}
+legend,.lab{font-weight:700;padding:0;margin:0 0 8px;display:flex;justify-content:space-between;width:100%}
+.lab{margin:0}
+output{font-weight:400;font-variant-numeric:tabular-nums}
+.opts{display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));gap:6px}
+.opts label{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:6px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:15px;text-align:center}
+.opts.tall label{flex-direction:column;gap:4px;padding:8px 4px;font-size:14px;line-height:1.15}
+.opts input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.opts label:hover{background:var(--wash)}
+.opts label:has(:checked){background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.opts label:has(:focus-visible),button:focus-visible,summary:focus-visible,input[type=range]:focus-visible{outline:3px solid var(--land);outline-offset:2px}
+svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;margin:0;background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat;cursor:pointer;display:block}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--ink);border:4px solid var(--paper);box-shadow:0 0 0 2px var(--ink)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--ink);border:4px solid var(--paper);box-shadow:0 0 0 2px var(--ink)}
+button{font:inherit;font-size:15px;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;min-height:44px;padding:6px 10px;cursor:pointer}
+button:hover{background:var(--wash)}
+button.main{background:var(--ink);color:var(--paper);border-color:var(--ink);font-weight:700}
+button:disabled{opacity:.5;cursor:default}
+.row{display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));gap:6px}
+.stack{display:grid;gap:10px}
+.sw{width:18px;height:18px;border-radius:50%;border:1px solid currentColor;flex:none}
+#msg{margin:0;font-size:14px;min-height:20px}
+#rec{position:absolute;left:16px;top:16px;background:var(--ink);color:var(--paper);padding:8px 12px;border-radius:6px;font-size:15px;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+@media(max-width:860px){
+ body{grid-template-columns:minmax(0,1fr);grid-template-rows:46% minmax(0,1fr)}
+ #panel{border-left:0;border-top:1px solid var(--line);padding:16px}
+}
+@media(min-width:620px) and (max-width:860px){#panel{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 24px}h1,#msg{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<main id="stage"><canvas id="cv" role="img" aria-label="Animated contour line drawing of ocean waves"></canvas><div id="rec" hidden></div></main>
+<aside id="panel" aria-label="Drawing controls">
+ <h1>Contour line ocean</h1>
+ <fieldset><legend>Waves and lines come</legend><div class="opts" id="g-dir"></div></fieldset>
+ <div><label class="lab" for="depth">Depth to horizon <output id="o-depth"></output></label><input type="range" id="depth" min="0" max="10" step="1"></div>
+ <fieldset><legend>Horizon height</legend><div class="opts" style="--n:4" id="g-hor"></div></fieldset>
+ <fieldset><legend>Foreground landmass</legend><div class="opts tall" style="--n:4" id="g-land"></div></fieldset>
+ <div id="ripples"><label class="lab" for="ripple">Ripples around land <output id="o-ripple"></output></label><input type="range" id="ripple" min="0" max="10" step="1"></div>
+ <fieldset><legend>Animation</legend>
+  <div class="stack"><div class="row"><button class="main" id="play">Pause</button><button id="redraw">Draw again</button></div>
+  <div><label class="lab" for="speed">Speed <output id="o-speed"></output></label><input type="range" id="speed" min="0.5" max="2" step="0.25"></div></div>
+ </fieldset>
+ <div>
+  <label class="lab" for="swell">Wave height <output id="o-swell"></output></label><input type="range" id="swell" min="0" max="10" step="1">
+  <label class="lab" for="lines">Number of lines <output id="o-lines"></output></label><input type="range" id="lines" min="20" max="120" step="5">
+  <label class="lab" for="weight">Line weight <output id="o-weight"></output></label><input type="range" id="weight" min="0.5" max="4" step="0.25">
+ </div>
+ <fieldset><legend>Colour</legend><div class="opts" id="g-pal"></div></fieldset>
+ <fieldset><legend>Land finish</legend><div class="opts" id="g-fin"></div></fieldset>
+ <fieldset id="exports"><legend>Export</legend><div class="stack"><button class="main" id="x-vid">Save video loop</button><div class="row"><button id="x-png">Save PNG</button><button id="x-svg">Save SVG</button></div></div></fieldset>
+ <fieldset id="web"><legend>Web page background</legend><div class="stack"><button class="main" id="x-web">Download HTML</button><button id="x-copy">Copy code</button></div></fieldset>
+ <button id="reset">Reset all settings</button>
+ <p id="msg" role="status"></p>
+</aside>
+<script>
+{
+const $=id=>document.getElementById(id);
+/* The wave engine. It is copied whole into the web background export, so it uses nothing outside itself. */
+function ContourOcean(){
+const PAL={cobalt:['Cobalt','#1b3fc4','#ffffff','#ffb9ad'],paper:['Paper','#ffffff','#15171a','#e2442c'],sulphur:['Sulphur','#f5cb27','#1a2048','#1a2048'],night:['Night','#0d0f12','#e8eef0','#56636b']};
+const HOR={top:-.03,high:.16,normal:.36,low:.6}, DIRS=['left','top','right','bottom'], LANDS=['left','center','right'];
+const LOOP=12;
+let S,A,drawFrom=0;
+const target=S=>({depth:S.depth,ripple:S.ripple,hor:HOR[S.hor],swell:S.swell,weight:S.weight,
+ ...Object.fromEntries(DIRS.map(d=>['d_'+d,+(S.dir===d)])),...Object.fromEntries(LANDS.map(l=>['l_'+l,+(S.land===l)]))});
+/* ---------- the sea ---------- */
+const sm=(a,b,x)=>{x=(x-a)/(b-a);x=x<0?0:x>1?1:x;return x*x*(3-2*x)};
+const TAU=Math.PI*2, VMAX=1.45;
+// wavelength (in picture widths), height, angle off the main direction, start phase, whole cycles per loop
+const SWELL=[[.72,1,.14,0,3],[.47,.55,-.32,2.1,4],[.31,.3,.5,4.4,5],[.21,.16,-.62,1.3,6],[.13,.08,.28,5.2,8]];
+// heading of travel: x to the right, z away from the viewer
+const HEAD={left:0,bottom:Math.PI/2,right:Math.PI,top:-Math.PI/2};
+
+// Shore of each landmass. dist() is >0 at sea, 0 on the coast, <0 on land.
+const rough=v=>.022*Math.sin(v*21+1)+.012*Math.sin(v*47+.4)+.006*Math.sin(v*96);
+const sideBase=(v,w)=>-.07+(1-w)*1.1+(Math.pow(((v-.8)/.27)**2+.012,.675)-.05)*.57;
+const sideX=(v,w)=>sideBase(v,w)+rough(v);
+const centreQ=(v,w)=>(v-.43-(1-w)*1.1)/.6;
+const centreC=v=>.035*Math.sin(v*6+1)+rough(v)*.35;
+const coast=(l,w)=>{const p=[];
+ if(l==='center'){const L=[],R=[],v0=.43+(1-w)*1.1;for(let i=0;i<=110;i++){const v=v0+(i/110)**2*1.1,h=.34*Math.pow(Math.max(0,centreQ(v,w)),1/1.35),c=centreC(v);L.push([c-h,v]);R.push([c+h,v])}return L.reverse().concat(R)}
+ const s=l==='right'?1:-1;p.push([s*1.2,.2]);for(let i=0;i<=160;i++){const v=.2+i/160*1.3;p.push([s*Math.min(1.2,sideX(v,w)),v])}p.push([s*1.2,1.5]);return p};
+
+// One wave as a lookup table: a steep leading face and a sharpened crest.
+const TN=4096, WAVE=new Float32Array(TN), SIN=new Float32Array(TN), TK=TN/TAU;
+for(let i=0;i<TN;i++){const f=i/TK;SIN[i]=Math.sin(f);WAVE[i]=Math.pow(.5+.5*Math.sin(f-.45*Math.sin(f)),2.5)}
+// Shore lookup for one landmass, so distance is cheap to ask for at every point.
+const PW=new Float32Array(2049);for(let i=0;i<=2048;i++)PW[i]=Math.pow(i/2048*8,1.35);
+const shore=(l,w)=>{const n=1024,a=new Float32Array(n+1),q=new Float32Array(n+1);
+ for(let i=0;i<=n;i++){const v=i/n*1.6;a[i]=l==='center'?centreC(v):sideX(v,w);q[i]=l==='center'?centreQ(v,w):0}
+ const at=v=>{const i=v*n/1.6;return i<0?0:i>n?n:i|0};
+ return l==='right'?(x,v)=>(a[at(v)]-x)/.57:l==='left'?(x,v)=>(a[at(v)]+x)/.57:(x,v)=>{const i=at(v),u=Math.abs(x-a[i])/.34*256;return(u>=2048?PW[2048]:PW[u|0]+(PW[(u|0)+1]-PW[u|0])*(u-(u|0)))-q[i]}};
+/* Ripples. ring() walks the smooth coast and gives points with outward normals; far() is true distance from it.
+   Distances are in picture widths on the water, where a step away from the viewer looks half as long. */
+let ringKey='',ringVal=null;
+const ring=(l,w,asp)=>{const key=l+w+'|'+asp;if(key===ringKey)return ringVal;
+ const raw=[],q=asp/.5;
+ if(l==='center'){const v0=.43+(1-w)*1.1,half=v=>.34*Math.pow(Math.max(0,(v-v0)/.6),1/1.35),mid=v=>.035*Math.sin(v*6+1);
+  for(let i=-150;i<=150;i++){const v=v0+(i/150)**2*1.15;raw.push([mid(v)+Math.sign(i)*half(v),v*q,v])}}
+ else{const k=l==='right'?1:-1;for(let i=0;i<=300;i++){const v=.25+i/300*1.15,x=sideBase(v,w);if(x<.85)raw.push([k*x,v*q,v])}}
+ if(raw.length<9){ringKey=key;return ringVal=null}
+ const n=raw.length,inX=l==='right'?1.5:l==='left'?-1.5:.035*Math.sin(7),inY=(l==='center'?1.6:.8)*q;
+ let nx=[],ny=[];for(let i=0;i<n;i++){const a=raw[Math.max(0,i-1)],b=raw[Math.min(n-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],m=Math.hypot(dx,dy)||1;nx.push(dy/m);ny.push(-dx/m)}
+ const m=n>>1;if(nx[m]*(inX-raw[m][0])+ny[m]*(inY-raw[m][1])>0){nx=nx.map(a=>-a);ny=ny.map(a=>-a)}
+ // even steps of length plus turning, so the fan round the tip stays smooth
+ const cum=[0];for(let i=1;i<n;i++)cum.push(cum[i-1]+Math.hypot(raw[i][0]-raw[i-1][0],raw[i][1]-raw[i-1][1])+.3*Math.hypot(nx[i]-nx[i-1],ny[i]-ny[i-1]));
+ const P=[];for(let j=0,i=0;j<=220;j++){const c=j/220*cum[n-1];while(i<n-2&&cum[i+1]<c)i++;const f=(c-cum[i])/((cum[i+1]-cum[i])||1),L=(a,b)=>a+(b-a)*f;
+  let X=L(nx[i],nx[i+1]),Y=L(ny[i],ny[i+1]);const h=Math.hypot(X,Y)||1;P.push([L(raw[i][0],raw[i+1][0]),L(raw[i][1],raw[i+1][1]),X/h,Y/h,rough(L(raw[i][2],raw[i+1][2]))])}
+ const GX=72,GY=72,F=new Float32Array((GX+1)*(GY+1));
+ for(let r=0;r<=GY;r++)for(let c=0;c<=GX;c++){const x=c/GX-.5,y=r/GY*VMAX*q;let b=9;for(let k=0;k<P.length;k+=2){const u=P[k][0]-x,z=P[k][1]-y,e=u*u+z*z;if(e<b)b=e}F[r*(GX+1)+c]=Math.sqrt(b)}
+ const far=(x,v)=>{const a=Math.min(GX-.001,Math.max(0,(x+.5)*GX)),b=Math.min(GY-.001,Math.max(0,v/VMAX*GY)),c=a|0,r=b|0,fx=a-c,fy=b-r,k=r*(GX+1)+c;
+  return(F[k]*(1-fx)+F[k+1]*fx)*(1-fy)+(F[k+GX+1]*(1-fx)+F[k+GX+2]*fx)*fy};
+ ringKey=key;return ringVal={P,far,q}};
+let buf={n:0};
+const grid=n=>{if(buf.n<n)buf={n,y:new Float32Array(n),d:new Float32Array(n),e:new Float32Array(n),h:new Float32Array(n),f:new Float32Array(n),s:new Float32Array(n),d0:new Float32Array(n),key:''};return buf};
+
+/* Returns {lands:[polygon], strokes:[{w,path:[[x,y,...],...]}]} in pixels, used by screen, PNG, SVG and video alike. */
+function scene(W,H,t,head,tail){
+ const N=Math.round(S.lines*1.3), C=Math.max(120,Math.min(340,Math.round(W/4))), M=C+1, G=grid(N*M);
+ const hy=A.hor*H, span=H-hy, zF=1+Math.pow(A.depth/10,1.5)*14, p=1+A.depth*.09;
+ const dirs=DIRS.filter(d=>A['d_'+d]>0), lands=LANDS.filter(l=>A['l_'+l]>0), near=lands.map(l=>shore(l,A['l_'+l]));
+ const V=new Float32Array(N), Z=new Float32Array(N), Q=new Float32Array(N);
+ for(let r=0;r<N;r++){const v=V[r]=VMAX*Math.pow((r+.15)/(N-1),p);Q[r]=1/(v*(1-1/zF)+1/zF);Z[r]=(1-v)*2.1+Q[r]-1}
+ // distance to shore, and how much swell survives near it
+ const R=A.ripple*.045*Math.min(1,span/W/.42), coasts=R>.01?lands.map(l=>({l,o:ring(l,A['l_'+l],Math.round(span/W*200)/200)})).filter(c=>c.o):[];
+ // the shore only moves when a control does, so its distances are kept between frames
+ const key=[N,M,A.depth,span/W,R>.01,...lands.map(l=>l+A['l_'+l])].join();
+ if(G.key!==key){G.key=key;
+  for(let r=0;r<N;r++)for(let c=0;c<M;c++){let d=9;const x=c/C-.5;for(const f of near)d=Math.min(d,f(x,V[r]));G.d[r*M+c]=G.d0[r*M+c]=d}
+  for(let r=0;r<N;r++)for(let c=0;c<M;c++){const k=r*M+c;let f=9;for(const q of coasts)f=Math.min(f,q.o.far(c/C-.5,V[r]));G.f[k]=G.d[k]>0?f:0}
+ }else G.d.set(G.d0);
+ G.h.fill(0);
+ for(const dir of dirs){
+  const wt=A['d_'+dir];
+  // March with the waves: land absorbs them, and calm water lies behind it.
+  if(!lands.length)G.e.fill(1);
+  else{
+   const side=dir==='left'||dir==='right', fwd=dir==='left'||dir==='top';
+   const outer=side?N:M, inner=side?M:N;
+   for(let o=0;o<outer;o++){let E=1,pv=null;
+    for(let j=0;j<inner;j++){const i=fwd?j:inner-1-j, k=side?o*M+i:i*M+o, here=side?i/C:V[i]*.8;
+     if(pv!==null)E+=(1-E)*(1-Math.exp(-Math.abs(here-pv)/.55)); pv=here;
+     const d=G.d[k]; E=Math.min(E,coasts.length?.1+.9*sm(0,R*1.5,G.f[k]):1,sm(0,coasts.length?.12:.42,d)); G.e[k]=E}}
+  }
+  const comps=SWELL.map(([len,a,off,ph,cy])=>{const up=dir==='top'||dir==='bottom',th=HEAD[dir]+off*(up?.75:1),n=TAU/(up?len*1.6:len);return[n*Math.cos(th),n*Math.sin(th),up?a*1.55:a,ph-TAU*cy*t/LOOP]});
+  const tt=TAU*t/LOOP;
+  for(let r=0;r<N;r++){const q=Q[r],z=Z[r],dz=Math.abs(Z[Math.min(N-1,r+1)]-Z[Math.max(0,r-1)])/2;
+   const cs=comps.map(([kx,kz,a,ph])=>[kx*q,kz*z+ph,a*Math.exp(-.6*(kz*dz)**2-.5*(kx*q/C)**2)]);
+   for(let c=0;c<M;c++){const k=r*M+c;if(G.e[k]<.003)continue;const x=c/C-.5,X=x*q;let h=0;
+    for(const[kx,b,a]of cs){h+=a*WAVE[((kx*x+b)*TK)&4095]}
+    const set=.62+.38*SIN[((X*2.3+z*1.9-tt)*TK)&4095]*SIN[((z*2.7-X*1.4+1)*TK)&4095];
+    G.h[k]+=wt*h*set*G.e[k]}
+  }
+ }
+ // to screen
+ const amp=A.swell/10*Math.min(H*.2,span*.36);
+ for(let r=0;r<N;r++){const base=hy+V[r]*span,s=amp/Math.pow(Q[r],.85);for(let c=0;c<M;c++)G.y[r*M+c]=base-G.h[r*M+c]*s}
+ // a raised crest can overlap the land on screen, so measure the shore again where the line is actually drawn
+ if(lands.length)for(let k=0;k<N*M;k++){const x=(k%M)/C-.5,v=(G.y[k]-hy)/span;if(v>0)for(const f of near)G.d[k]=Math.min(G.d[k],f(x,v))}
+ // near to far, keeping the highest point seen in each column: anything below it is hidden
+ const B=14, out=Array.from({length:B},()=>[]), top=new Float32Array(M).fill(1e9), px=W/1000*A.weight*(W<700?1.6:1.1);
+ const mode=S.dir, sx=c=>c/C*W;
+ for(let r=N-1;r>=0;r--){
+  const v=V[r], jit=((r*.618034)%1), stop=coasts.length?R*(.74+.24*jit):0, thin=.35+.65*Math.min(1,v);
+  let cur=null,cb=-1,pc=null;
+  for(let c=0;c<C;c++){const k=r*M+c;
+   let a=0,b=1;const clip=(s0,s1)=>{if(s0<=0&&s1<=0){b=-1;return}if(s0<0)a=Math.max(a,s0/(s0-s1));else if(s1<0)b=Math.min(b,s0/(s0-s1))};
+   const y0=G.y[k],y1=G.y[k+1];
+   if((y0>H+4&&y1>H+4)){cur=null;continue}
+   clip(top[c]-y0+.01,top[c+1]-y1+.01); clip(G.d[k],G.d[k+1]); if(stop)clip(G.f[k]-stop,G.f[k+1]-stop);
+   if(head<1||tail>0){const f=x=>mode==='left'?x*.72+jit*.28:mode==='right'?(1-x)*.72+jit*.28:mode==='top'?Math.min(1,v)*.72+(r%2?x:1-x)*.28:(1-Math.min(1,v))*.72+(r%2?x:1-x)*.28;
+    const f0=f(c/C),f1=f((c+1)/C);clip(head-f0,head-f1);if(tail>0)clip(f0-tail,f1-tail)}
+   if(b<=a){cur=null;continue}
+   const w=thin*(.72+.4*Math.min(1,G.h[k]))*(.35+.65*sm(0,.09,G.d[k]))*(stop?.25+.75*sm(0,R*.3,G.f[k]-stop):1), bi=Math.min(B-1,Math.floor(w*B/1.12));
+   const X0=sx(c+a),Y0=y0+(y1-y0)*a;
+   if(!cur||a>0||bi!==cb){cur=[X0,Y0];out[bi].push(cur);cb=bi}
+   cur.push(sx(c+b),y0+(y1-y0)*b);
+   if(b<1)cur=null;
+  }
+  for(let c=0;c<M;c++){const k=r*M+c;G.s[k]=top[c]-G.y[k]+1;if(G.d[k]>0&&G.y[k]<top[c])top[c]=G.y[k]}
+ }
+  // Ripples: each line keeps its own number i, starts at the outer edge, winds in round the coast and is absorbed there.
+ const gap=1.25/S.lines, turn=16*t/LOOP;
+ for(const{l,o}of coasts){
+  const sign=l==='left'?-1:1, soft=l==='center'?.35:1, land=near[lands.indexOf(l)];
+  let hx=0,hy2=0;for(const d of dirs){hx+=A['d_'+d]*Math.cos(HEAD[d]);hy2-=A['d_'+d]*Math.sin(HEAD[d])}
+  const lag=o.P.map(p=>.3/gap*(p[0]*hx+(p[1]-.8*o.q)*hy2)), lo=Math.min(...lag), hi=Math.max(...lag);
+  for(let i=Math.ceil(turn-hi);i<=turn-lo+R/gap;i++){
+   const pulse=.5+.5*Math.cos(TAU*i/4), late=((i%16+16)%16*.618034)%1*.28;let prev=null,cur=null,cb=-1;
+   for(let j=0;j<o.P.length;j++){
+    const u=o.P[j], D=gap*(i-turn+lag[j]), Dc=Math.max(0,D), x=u[0]+u[2]*Dc+sign*soft*u[4]*Math.exp(-Dc/.07), v=(u[1]+u[3]*Dc)/o.q;
+    let pt=null;
+    if(v>.004&&v<VMAX*.98&&x>-.56&&x<.56){
+     const cx=Math.min(C-.001,Math.max(0,(x+.5)*C)),rr=Math.min(N-1.001,Math.max(0,Math.pow(v/VMAX,1/p)*(N-1)-.15)),c=cx|0,r=rr|0,fx=cx-c,fy=rr-r,k=r*M+c;
+     const mix=a=>(a[k]*(1-fx)+a[k+1]*fx)*(1-fy)+(a[k+M]*(1-fx)+a[k+M+1]*fx)*fy;
+     const fade=1-sm(.6*R,R,D), z=Math.pow(v*(1-1/zF)+1/zF,.85);
+     const Y=hy+v*span-mix(G.h)*amp*z-pulse*amp*.13*z*fade*sm(0,.05,D), head2=late+.72*(mode==='left'?x+.5:mode==='right'?.5-x:mode==='top'?Math.min(1,v):1-Math.min(1,v));
+     pt=[(x+.5)*W,Y,Math.min(D,R-D,land(x,v)*.5,land(x,(Y-hy)/span)*.5,(head-head2)*.5,tail>0?(head2-tail)*.5:9,mix(G.s)*.004),(.35+.65*Math.min(1,v))*(.5+.7*pulse)*(.12+.88*fade)*(.4+.6*sm(0,.05,D))];
+    }
+    if(!pt||!prev||(pt[2]<=0&&prev[2]<=0)){prev=pt;cur=null;continue}
+    let a=0,b=1;if(prev[2]<0)a=prev[2]/(prev[2]-pt[2]);if(pt[2]<0)b=prev[2]/(prev[2]-pt[2]);
+    const bi=Math.max(0,Math.min(B-1,Math.floor(pt[3]*B/1.12))),at=f=>[prev[0]+(pt[0]-prev[0])*f,prev[1]+(pt[1]-prev[1])*f];
+    if(!cur||a>0||bi!==cb){cur=at(a);out[bi].push(cur);cb=bi}
+    cur.push(...at(b));if(b<1)cur=null;prev=pt;
+   }
+  }
+ }
+ return{lands:lands.map(l=>coast(l,A['l_'+l]).map(([x,v])=>[(x+.5)*W,hy+v*span])),strokes:out.map((path,i)=>({w:(i+.5)/B*1.12*px,path}))};
+}
+const reveal=t=>{const e=(t-drawFrom)/5;return[e>=1?1.001:sm(-.12,1,e),0]};
+function paint(g,W,H,t,s,a,from){
+ S=s;A=a;drawFrom=from;
+ const[,paper,ink,land]=PAL[S.pal],sc=scene(W,H,t,...reveal(t));
+ g.fillStyle=paper;g.fillRect(0,0,W,H);
+ if(S.fin==='solid'){g.fillStyle=land;for(const p of sc.lands){g.beginPath();p.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.fill()}}
+ g.strokeStyle=ink;g.lineCap=g.lineJoin='round';
+ for(const{w,path}of sc.strokes){if(!path.length)continue;g.lineWidth=w;g.beginPath();for(const l of path){g.moveTo(l[0],l[1]);for(let i=2;i<l.length;i+=2)g.lineTo(l[i],l[i+1])}g.stroke()}
+}
+
+return{PAL,HOR,DIRS,LANDS,LOOP,target,paint,shapes(W,H,t,s,a,from){S=s;A=a;drawFrom=from;return scene(W,H,t,...reveal(t))}};
+}
+const ocean=ContourOcean(),{PAL,LOOP}=ocean,target=()=>ocean.target(S);
+const paint=(g,W,H,t)=>ocean.paint(g,W,H,t,S,A,drawFrom);
+const arrow=r=>`<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path transform="rotate(${r} 10 10)" d="M3 10h14M11.5 4.500l5.500 5.500-5.500 5.500"/></svg>`;
+const glyph=d=>`<svg width="40" height="26" viewBox="0 0 40 26" aria-hidden="true"><rect x="1" y="1" width="38" height="24" rx="2"/><path d="M1 8h38"/>${d?`<path fill="currentColor" d="${d}"/>`:''}</svg>`;
+const GROUPS={
+ dir:[['left',arrow(0)+'From left'],['top',arrow(90)+'From top'],['right',arrow(180)+'From right'],['bottom',arrow(270)+'From bottom']],
+ hor:[['top','Top'],['high','High'],['normal','Normal'],['low','Low']],
+ land:[['none',glyph('')+'None'],['left',glyph('M1 13Q12 14 21 18Q12 22 1 23z')+'Left point'],['center',glyph('M11 25Q18 21 20 13Q22 21 29 25z')+'Center point'],['right',glyph('M39 13Q28 14 19 18Q28 22 39 23z')+'Right point']],
+ pal:Object.entries(PAL).map(([k,p])=>[k,`<span class="sw" style="background:${p[1]};box-shadow:inset 0 0 0 4px ${p[1]},inset 0 0 0 9px ${p[2]}"></span>${p[0]}`]),
+ fin:[['solid','Solid shape'],['blank','Blank paper']]
+};
+const DEF={dir:'left',hor:'normal',land:'right',ripple:6,depth:6,swell:5,lines:70,weight:1.5,speed:1,pal:'cobalt',fin:'solid'};
+const RANGES=['depth','ripple','swell','lines','weight','speed'];
+const KEY='contour-ocean-v1';
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let S={...DEF}, playing=!still, T=still?6:0, drawFrom=still?-99:-1.5;
+
+const merge=o=>{ if(!o||typeof o!=='object')return;
+ for(const k in GROUPS) if(GROUPS[k].some(([v])=>v===o[k])) S[k]=o[k];
+ for(const k of RANGES) if(Number.isFinite(o[k])) S[k]=Math.min(+$(k).max,Math.max(+$(k).min,o[k])); };
+try{merge(JSON.parse(localStorage.getItem(KEY)))}catch{}
+
+/* A: the eased values actually drawn. Every control glides to its new setting. */
+let A=target();
+const ease=dt=>{const g=target(),k=1-Math.exp(-dt*4.5);for(const n in g){A[n]+=(g[n]-A[n])*k;if(Math.abs(g[n]-A[n])<.002)A[n]=g[n]}};
+
+/* ---------- screen loop ---------- */
+const cv=$('cv'),g=cv.getContext('2d');let last=0,dirty=true,job=null;
+const size=()=>{const r=$('stage').getBoundingClientRect(),q=Math.min(2,devicePixelRatio||1);cv.width=Math.max(2,Math.round(r.width*q));cv.height=Math.max(2,Math.round(r.height*q));dirty=true};
+const ro=new ResizeObserver(size);ro.observe($('stage'));size();
+function frame(now){
+ const dt=Math.min(.1,(now-last)/1000||0);last=now;
+ const g0=target(),moving=Object.keys(g0).some(k=>g0[k]!==A[k]);
+ if(moving)ease(still?9:dt);
+ if(!job){if(playing)T+=dt*S.speed;if(playing||moving||dirty){dirty=false;paint(g,cv.width,cv.height,T)}}
+ requestAnimationFrame(frame);
+}
+
+/* ---------- controls ---------- */
+const say=t=>$('msg').textContent=t;
+for(const k in GROUPS){$('g-'+k).innerHTML=GROUPS[k].map(([v,h])=>`<label><input type="radio" name="${k}" id="${k}-${v}" value="${v}">${h}</label>`).join('');
+ $('g-'+k).addEventListener('change',e=>{S[k]=e.target.value;sync()})}
+for(const k of RANGES)$(k).addEventListener('input',e=>{S[k]=+e.target.value;sync()});
+function sync(){
+ for(const k in GROUPS)$(k+'-'+S[k]).checked=true;
+ for(const k of RANGES)$(k).value=S[k];
+ $('o-depth').textContent=S.depth;$('o-ripple').textContent=S.ripple;$('o-swell').textContent=S.swell;$('o-lines').textContent=S.lines;$('o-weight').textContent=S.weight;$('o-speed').textContent=S.speed+'×';
+ $('ripple').disabled=S.land==='none';$('ripples').style.opacity=S.land==='none'?.45:1;
+ const[,p,i,l]=PAL[S.pal],st=document.documentElement.style;st.setProperty('--paper',p);st.setProperty('--ink',i);st.setProperty('--land',l);
+ dirty=true;try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}
+}
+function setPlay(v){playing=v;$('play').textContent=v?'Pause':'Play'}
+$('play').onclick=()=>setPlay(!playing);
+$('redraw').onclick=()=>{drawFrom=T;setPlay(true)};
+$('reset').onclick=()=>{S={...DEF};drawFrom=-99;sync();say('Settings are back to the start.')};
+addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|BUTTON/.test(e.target.tagName)){e.preventDefault();setPlay(!playing)}});
+
+/* ---------- export ---------- */
+let dl=null;
+const hosted=!!window.claude?.use;
+if(hosted){$('exports').hidden=$('x-web').hidden=true;window.claude.use('downloads').then(d=>{dl=d;$('exports').hidden=$('x-web').hidden=!d}).catch(()=>{})}
+async function save(name,blob){
+ try{if(hosted)await dl.save({filename:name,data:blob});
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}
+  say(name+' is ready.')}
+ catch(e){say('The file was not saved. '+(e?.message||''))}
+}
+const outSize=long=>{const k=long/Math.max(cv.width,cv.height);return[Math.round(cv.width*k/2)*2,Math.round(cv.height*k/2)*2]};
+$('x-png').onclick=()=>{const c=document.createElement('canvas');[c.width,c.height]=outSize(3840);paint(c.getContext('2d'),c.width,c.height,T);c.toBlob(b=>b?save('contour-ocean.png',b):say('The PNG could not be made.'),'image/png')};
+function svgText(){
+ const[W,H]=outSize(1920),[,paper,ink,land]=PAL[S.pal],sc=ocean.shapes(W,H,T,S,A,drawFrom),f=n=>+n.toFixed(1);
+ return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${paper}"/>`+
+ (S.fin==='solid'?sc.lands.map(p=>`<path fill="${land}" d="M${p.map(q=>f(q[0])+' '+f(q[1])).join('L')}Z"/>`).join(''):'')+
+ `<g fill="none" stroke="${ink}" stroke-linecap="round" stroke-linejoin="round">`+sc.strokes.filter(s=>s.path.length).map(s=>`<path stroke-width="${s.w.toFixed(2)}" d="${s.path.map(l=>{let d='M'+f(l[0])+' '+f(l[1]);for(let i=2;i<l.length;i+=2)d+='L'+f(l[i])+' '+f(l[i+1]);return d}).join('')}"/>`).join('')+'</g></svg>';
+}
+$('x-svg').onclick=()=>save('contour-ocean.svg',new Blob([svgText()],{type:'image/svg+xml'}));
+const END='<'+'/script>';
+const embed=()=>`<!-- Contour line ocean: animated background. Paste just before </body>. -->
+<script>
+(()=>{
+// Where it goes: 'page' fills the window behind everything. Or give a CSS selector, such as '#hero', to fill one section.
+const TARGET='page';
+// Frames a second. 30 suits slow swells and is easy on phones; 60 is smoother.
+const FPS=30;
+const SETTINGS=${JSON.stringify(S)};
+${ContourOcean.toString()}
+const boot=()=>{
+ const ocean=ContourOcean(), S=SETTINGS, A=ocean.target(S), page=TARGET==='page', paper=ocean.PAL[S.pal][1];
+ const host=page?document.body:document.querySelector(TARGET);
+ if(!host)return console.warn('Contour ocean: nothing matches '+TARGET);
+ const cv=document.createElement('canvas'), g=cv.getContext('2d');
+ cv.setAttribute('aria-hidden','true');
+ cv.style.cssText='position:'+(page?'fixed':'absolute')+';inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;display:block';
+ if(page){document.documentElement.style.background=paper;host.style.background='transparent'}
+ else{if(getComputedStyle(host).position==='static')host.style.position='relative';host.style.isolation='isolate';host.style.background=paper}
+ host.prepend(cv);
+ const still=matchMedia('(prefers-reduced-motion: reduce)');
+ let t=0,last=0,seen=true;
+ const draw=()=>still.matches?ocean.paint(g,cv.width,cv.height,6,S,A,-99):ocean.paint(g,cv.width,cv.height,t,S,A,-1.5);
+ new ResizeObserver(()=>{const q=Math.min(1.5,devicePixelRatio||1);cv.width=Math.max(2,cv.clientWidth*q);cv.height=Math.max(2,cv.clientHeight*q);draw()}).observe(cv);
+ new IntersectionObserver(e=>{seen=e[e.length-1].isIntersecting}).observe(cv);
+ const tick=now=>{requestAnimationFrame(tick);if(now-last<1000/FPS-4)return;const dt=Math.min(.1,(now-last)/1000);last=now;if(seen&&!still.matches){t+=dt*S.speed;draw()}};
+ requestAnimationFrame(tick);
+};
+document.readyState==='loading'?addEventListener('DOMContentLoaded',boot):boot();
+})();
+${END}`;
+const webPage=()=>`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contour ocean background</title>
+<style>body{margin:0;min-height:100vh;color:${PAL[S.pal][2]};font-family:system-ui,sans-serif}</style>
+</head>
+<body>
+<!-- Your page content goes here. -->
+
+${embed()}
+</body>
+</html>
+`;
+$('x-web').onclick=()=>save('contour-ocean-background.html',new Blob([webPage()],{type:'text/html'}));
+$('x-copy').onclick=async()=>{try{await navigator.clipboard.writeText(embed());say('Code copied. Paste it just before </body> in your page.')}catch{say('The browser blocked copying. Use Download HTML instead.')}};
+// Video: each frame is drawn at its exact moment and encoded, so the clip loops cleanly however slow the computer is.
+const FPS=30;
+// A message, not a timer: browsers slow timers to one a second in a tab that is out of view.
+const mc=new MessageChannel(),waits=[];mc.port1.onmessage=()=>waits.shift()?.();const pause=()=>new Promise(r=>{waits.push(r);mc.port2.postMessage(0)});
+if(!window.VideoEncoder)$('x-vid').hidden=true;
+const lib=()=>window.Mp4Muxer?Promise.resolve():new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';e.onload=ok;e.onerror=()=>{e.remove();no(Error('The video tool did not load. Check the connection and try again.'))};document.head.append(e)});
+$('x-vid').onclick=async()=>{
+ if(job)return;
+ const lock=v=>{document.querySelectorAll('#panel input,#panel button').forEach(e=>e.disabled=v);$('rec').hidden=!v};
+ const t0=T;let blob=null,enc=null;
+ job=()=>{};lock(true);$('rec').textContent='Preparing video';say('Making one full loop.');
+ try{
+  await lib();
+  const c=document.createElement('canvas');[c.width,c.height]=outSize(1920);const cg=c.getContext('2d',{alpha:false,willReadFrequently:true});
+  const n=Math.round(LOOP/S.speed*FPS);let fail=null;
+  const cfg={codec:'avc1.640032',width:c.width,height:c.height,bitrate:16e6,framerate:FPS};
+  if(!(await VideoEncoder.isConfigSupported(cfg)).supported)throw Error('This browser cannot make MP4 video. Try Chrome, Edge or Safari.');
+  const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:c.width,height:c.height,frameRate:FPS},fastStart:'in-memory'});
+  enc=new VideoEncoder({output:(k,m)=>mux.addVideoChunk(k,m),error:e=>{fail=e}});enc.configure(cfg);
+  drawFrom=-99; A=target();
+  for(let i=0;i<n;i++){
+   if(fail)throw fail;
+   paint(cg,c.width,c.height,t0+i/n*LOOP);
+   const f=new VideoFrame(c,{timestamp:Math.round(i*1e6/FPS),duration:Math.round(1e6/FPS)});enc.encode(f,{keyFrame:i%60===0});f.close();
+   if(i%5===0){g.drawImage(c,0,0,cv.width,cv.height);$('rec').textContent=`Making video ${Math.round(i/n*100)}%`}
+   await pause();
+   while(enc.encodeQueueSize>4&&!fail)await new Promise(r=>{enc.addEventListener('dequeue',r,{once:true});setTimeout(r,1000)});
+  }
+  await enc.flush();if(fail)throw fail;mux.finalize();blob=new Blob([mux.target.buffer],{type:'video/mp4'});
+ }catch(e){say(e?.message||'The video could not be made.')}
+ if(enc&&enc.state!=='closed')enc.close();
+ job=null;lock(false);sync();T=t0;dirty=true;
+ if(blob)save('contour-ocean.mp4',blob);
+};
+
+/* ---------- start ---------- */
+const hot=window.claude?.hot;
+const start=d=>{merge(d?.S);if(d?.S){T=d.T||0;drawFrom=-99;if(!still)playing=d.playing!==false}sync();A=target();setPlay(playing);requestAnimationFrame(frame)};
+hot?.snapshot?.(()=>({S,T,playing}));
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body>
+</html>
